@@ -62,3 +62,9 @@ stopped at 60000 lines. The best weights are printed when it finishes, in the
 order bumpiness, height, holes. To use them, replace one of the skill levels'
 weights in `hidamari_update()` in `hidamari.c`. Good weights make for long games,
 so expect training to be slow.
+
+## Use of AI
+The original code was written between 2018 and 2022. In December 2026,
+[Claude](https://claude.com/claude-code) was used to fix long-standing issues,
+mostly memory bugs, and to make everything easy to run again. Those commits are
+marked with a `Co-Authored-By: Claude` line.
