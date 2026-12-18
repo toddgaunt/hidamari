@@ -17,3 +17,5 @@
 !/README.md
 !/LICENSE
 !/Makefile
+!/Containerfile
+!/.containerignore

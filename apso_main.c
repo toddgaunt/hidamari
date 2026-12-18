@@ -28,17 +28,19 @@ hidamari_fitness(void *arg, float const *position)
 	weight[1] = position[1];
 	weight[2] = position[2];
 	hidamari_init(&game);
+	hidamari_start(&game);
 	do {
 		hidamari_pso_update(&game, weight);
-	} while (game.state == GS_GAME_PLAYING && game.field.lines < 60000);
+	} while (game.state == HIDAMARI_GS_GAME_PLAYING && game.field.lines < 60000);
+	hidamari_destroy(&game);
 	return game.field.lines;
 }
 
 int
 main(int argc, char **argv)
 {
-	size_t n_particle;
-	size_t n_iteration;
+	long n_particle;
+	long n_iteration;
 	float *best;
 
 	srand(time(NULL));
@@ -47,8 +49,14 @@ main(int argc, char **argv)
 		usage();
 	n_particle = strtol(argv[1], NULL, 10);
 	n_iteration = strtol(argv[2], NULL, 10);
+	if (n_particle <= 0 || n_iteration <= 0)
+		usage();
 	best = apso(4, n_iteration, n_particle, 3, -1, 1, 0.8, 0.1, 0.2,
 			NULL, hidamari_fitness);
+	if (!best) {
+		fprintf(stderr, "error: Failed to run the swarm\n");
+		return EXIT_FAILURE;
+	}
 	printf("best position: (%f, %f, %f)\n",
 			best[0],
 			best[1],

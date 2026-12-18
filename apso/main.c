@@ -27,8 +27,8 @@ distance_fitness(void *arg, float const *position)
 int
 main(int argc, char **argv)
 {
-	size_t n_particle;
-	size_t n_iteration;
+	long n_particle;
+	long n_iteration;
 	float *best;
 
 	srand(time(NULL));
@@ -37,8 +37,14 @@ main(int argc, char **argv)
 		usage();
 	n_particle = strtol(argv[1], NULL, 10);
 	n_iteration = strtol(argv[2], NULL, 10);
+	if (n_particle <= 0 || n_iteration <= 0)
+		usage();
 	best = apso(4, n_iteration, n_particle, 2, -8000, 8000, 0.8, 0.1, 0.2,
 			NULL, distance_fitness);
+	if (!best) {
+		fprintf(stderr, "error: Failed to run the swarm\n");
+		return EXIT_FAILURE;
+	}
 	printf("best position: (%f, %f)\n",
 			best[0],
 			best[1]);

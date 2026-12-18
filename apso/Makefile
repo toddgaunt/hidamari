@@ -46,7 +46,8 @@ uninstall:
 # Targets
 libapso.a: $(OBJ)
 	@echo "Creating library archive for release... "
-	@ar -cq $@ $?
+	@rm -f $@
+	@ar -cq $@ $^
 	@echo "done."
 
 apso-tool: main.c $(OBJ)

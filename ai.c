@@ -1,4 +1,3 @@
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +8,13 @@
 
 #define PLAN_DEPTH 1
 #define DEPTH 2
+
+/* Number of rotations and horizontal shifts tried for each hidamari */
+#define N_ROTATE 3
+#define N_SHIFT 6
+/* Children of each node, and the most actions a single child can have */
+#define N_BRANCH (N_ROTATE * N_SHIFT * 2)
+#define MAX_ACTION (N_ROTATE + N_SHIFT - 1)
 
 void
 field_init(HidamariPlayField *field);
@@ -65,15 +71,19 @@ expand(void *region, FieldNode **stackp, FieldNode *parent)
 	size_t i, j;
 	Button *tmp;
 
-	for (i = 0; i < 3; ++i) {
-		for (j = 0; j < 6; ++j) {
+	for (i = 0; i < N_ROTATE; ++i) {
+		for (j = 0; j < N_SHIFT; ++j) {
 			tmp = region_alloc(region, i + j + 1);
+			if (!tmp)
+				return -1;
 			memset(tmp, BUTTON_R, i);
 			memset(tmp + i, BUTTON_RIGHT, j);
 			tmp[i + j] = BUTTON_B;
 			if (0 > derive(region, stackp, parent, i + j + 1, tmp))
 				return -1;
 			tmp = region_alloc(region, i + j + 1);
+			if (!tmp)
+				return -1;
 			memset(tmp, BUTTON_R, i);
 			memset(tmp + i, BUTTON_LEFT, j);
 			tmp[i + j] = BUTTON_B;
@@ -97,9 +107,10 @@ h1(HidamariPlayField *field)
 	int top;
 	size_t i, j;
 	int score = 0;
-	int heights[10];
+	int heights[HIDAMARI_WIDTH - 2];
 
-	for (i = 0; i < HIDAMARI_WIDTH - 1; ++i) {
+	for (i = 0; i < HIDAMARI_WIDTH - 2; ++i) {
+		top = 0;
 		for (j = 0; j < HIDAMARI_HEIGHT; ++j) {
 			if ((field->grid[j] & (2 << i)) == (2 << i)) {
 				top = j;
@@ -107,7 +118,7 @@ h1(HidamariPlayField *field)
 		}
 		heights[i] = top;
 	}
-	for (i = 0; i < 9; ++i) {
+	for (i = 0; i < HIDAMARI_WIDTH - 3; ++i) {
 		score += abs(heights[i] - heights[i + 1]);
 	}
 	return score;
@@ -122,6 +133,7 @@ h2(HidamariPlayField *field)
 	int score = 0;
 
 	for (i = 2; i < (1 << (HIDAMARI_WIDTH - 1)); i <<= 1) {
+		top = 0;
 		for (j = 0; j < HIDAMARI_HEIGHT; ++j) {
 			if ((field->grid[j] & i) == i) {
 				top = j;
@@ -142,7 +154,7 @@ h3(HidamariPlayField *field)
 	size_t i, j;
 	int score = 0;
 
-	for (i = 0; i < HIDAMARI_WIDTH - 1; ++i) {
+	for (i = 0; i < HIDAMARI_WIDTH - 2; ++i) {
 		cnt = 0;
 		for (j = 0; j < HIDAMARI_HEIGHT; ++j) {
 			if ((field->grid[j] & (2 << i)) == (2 << i)) {
@@ -196,6 +208,8 @@ mkplan(void *region, FieldNode *goal)
 		n_move += fp->n_action;
 	}
 	planstr = region_alloc(region, n_move + 1);
+	if (!planstr)
+		return NULL;
 	planstr[n_move--] = BUTTON_NONE;
 	for (fp = goal; fp; fp = fp->parent) {
 		for (i = 0; i < fp->n_action; ++i) {
@@ -209,7 +223,17 @@ mkplan(void *region, FieldNode *goal)
 size_t
 ai_size_requirement()
 {
-	return pow(36, DEPTH) * (sizeof(FieldNode) + 10);
+	size_t i;
+	size_t n_node = 1;
+	size_t size = region_align(sizeof(FieldNode));
+
+	for (i = 0; i < DEPTH; ++i) {
+		n_node *= N_BRANCH;
+		size += n_node * (region_align(sizeof(FieldNode))
+				+ region_align(MAX_ACTION));
+	}
+	/* The plan itself, along with its terminator */
+	return size + region_align(DEPTH * MAX_ACTION + 1);
 }
 
 Button const *
@@ -217,8 +241,11 @@ ai_plan(void *region, double weight[3], HidamariPlayField const *init) {
 	FieldNode *stack;
 	FieldNode *goal;
 	FieldNode *fp;
+	Button *plan;
 
 	stack = create_node(region, init);
+	if (!stack)
+		goto except;
 	goal = NULL;
 	while (stack) {
 		fp = stack;
@@ -232,11 +259,16 @@ ai_plan(void *region, double weight[3], HidamariPlayField const *init) {
 				goal = fp;
 			}
 		} else {
-			if (0 > expand(region, &stack, fp)) {
-				fprintf(stderr, "error: Ran out of memory during AI planning %zu\n", *(size_t *)region);
-				exit(1);
-			}
+			if (0 > expand(region, &stack, fp))
+				goto except;
 		}
 	}
-	return mkplan(region, goal);
+	plan = mkplan(region, goal);
+	if (!plan)
+		goto except;
+	return plan;
+
+except:
+	fprintf(stderr, "error: Ran out of memory during AI planning\n");
+	exit(1);
 }

@@ -1,0 +1,11 @@
+*
+!Makefile
+!config.mk
+!*.c
+!*.h
+!res
+!apso
+apso/tags
+apso/**/*.o
+apso/*.a
+apso/apso-tool*

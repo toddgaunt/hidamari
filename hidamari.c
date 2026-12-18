@@ -19,6 +19,9 @@
 static f32 const drop_time = 1.0;
 static u8 const slide_time = 15;
 
+/* An empty plan, causes the AI to make a new one on the next update */
+static Button const empty_plan = BUTTON_NONE;
+
 static void
 r7system(HidamariShape bag[7]);
 
@@ -202,7 +205,7 @@ buf_write_cstr(HidamariBuffer *buf, size_t x, size_t y, u8 const color[3], char 
 	size_t i;
 
 	for (i = 0; i < strlen(str); ++i) {
-		buf_set(buf, x+i, y, str[i] - ASCII_OFFSET, color);
+		buf_set(buf, x+i, y, ' ' == str[i] ? HIDAMARI_TILE_SPACE : str[i] - ASCII_OFFSET, color);
 	}
 }
 
@@ -219,7 +222,7 @@ draw_field(HidamariBuffer *buf, size_t x_offset, size_t y_offset, HidamariPlayFi
 		buf_set(buf, x_offset + HIDAMARI_WIDTH - 1, y_offset + y, HIDAMARI_TILE_WALL, NULL);
 	}
 
-	for (x = 1; x < HIDAMARI_BUFFER_WIDTH - 1; ++x) {
+	for (x = 1; x < HIDAMARI_WIDTH - 1; ++x) {
 		buf_set(buf, x_offset + x, y_offset, HIDAMARI_TILE_WALL, NULL);
 	}
 
@@ -254,7 +257,7 @@ draw_field(HidamariBuffer *buf, size_t x_offset, size_t y_offset, HidamariPlayFi
 	}
 
 	/* Draw the scoreboard */
-	snprintf((char *)score, sizeof(score) + 1, "%010d", field->score);
+	snprintf((char *)score, sizeof(score), "%010u", field->score);
 	for (x = 1; x < HIDAMARI_WIDTH_VISIBLE - 1; ++x) {
 		for (y = HIDAMARI_HEIGHT_VISIBLE; y < HIDAMARI_HEIGHT_VISIBLE + 3; ++y) {
 			if (HIDAMARI_HEIGHT_VISIBLE + 1 == y) {
@@ -266,9 +269,9 @@ draw_field(HidamariBuffer *buf, size_t x_offset, size_t y_offset, HidamariPlayFi
 	}
 	/* Draw the playfield */
 	for (x = 1; x < HIDAMARI_WIDTH_VISIBLE - 1; ++x) {
-		for (y = y_offset + 1; y < y_offset + HIDAMARI_HEIGHT_VISIBLE; ++y) {
+		for (y = 1; y < HIDAMARI_HEIGHT_VISIBLE; ++y) {
 			if (field->grid[y] & 1 << x) {
-				buf_set(buf, x_offset + x, y_offset +y, HIDAMARI_TILE_FALLEN, NULL);
+				buf_set(buf, x_offset + x, y_offset + y, HIDAMARI_TILE_FALLEN, NULL);
 			} else {
 				buf_set(buf, x_offset + x, y_offset + y, HIDAMARI_TILE_SPACE, NULL);
 			}
@@ -283,7 +286,7 @@ draw_field(HidamariBuffer *buf, size_t x_offset, size_t y_offset, HidamariPlayFi
 			- hidamari_orientation[field->current.shape]
 		                              [field->current.orientation]
 		                              [i].y;
-		if (y >= HIDAMARI_HEIGHT_VISIBLE)
+		if (y >= y_offset + HIDAMARI_HEIGHT_VISIBLE)
 			continue;
 		buf_set(buf, x, y, HIDAMARI_TILE_SPACE + 1 + field->current.shape, NULL);
 	}
@@ -319,7 +322,7 @@ draw_main_menu(HidamariBuffer *buf, HidamariGame *game)
 		}
 	}
 
-	buf_write_cstr(buf, 8, HIDAMARI_BUFFER_HEIGHT - 3, false, "HIDAMARI");
+	buf_write_cstr(buf, 8, HIDAMARI_BUFFER_HEIGHT - 3, NULL, "HIDAMARI");
 	draw_menu_item(buf, 10, HIDAMARI_BUFFER_HEIGHT - 7, game->cursor[0], 0, "PLAY");
 	draw_menu_item(buf, 9, HIDAMARI_BUFFER_HEIGHT - 9, game->cursor[0], 1, "OPTION");
 	draw_menu_item(buf, 10, HIDAMARI_BUFFER_HEIGHT - 11, game->cursor[0], 2, "QUIT");
@@ -343,7 +346,7 @@ draw_option_menu(HidamariBuffer *buf, HidamariGame *game)
 			buf_set(buf, x, y, HIDAMARI_TILE_SPACE, NULL);
 		}
 	}
-	buf_write_cstr(buf, 9, HIDAMARI_BUFFER_HEIGHT - 3, false, "OPTION");
+	buf_write_cstr(buf, 9, HIDAMARI_BUFFER_HEIGHT - 3, NULL, "OPTION");
 	draw_menu_item(buf, 9, HIDAMARI_BUFFER_HEIGHT - 7, game->cursor[1], 0, "AI ");
 	if (game->ai.active) {
 		draw_menu_item(buf, 12, HIDAMARI_BUFFER_HEIGHT - 7, game->cursor[1], 0, "ON");
@@ -376,6 +379,8 @@ shift_lines(HidamariPlayField *field, size_t y_start)
 	for (y = y_start; y < HIDAMARI_HEIGHT - 1; ++y) {
 		field->grid[y] = field->grid[y + 1];
 	}
+	/* Nothing is above the top line, so it becomes empty */
+	field->grid[HIDAMARI_HEIGHT - 1] = 2049;
 }
 
 static void
@@ -445,14 +450,6 @@ clear_lines(HidamariPlayField *field)
 	}
 }
 
-static bool
-is_game_over(HidamariPlayField *field)
-{
-	if (field->grid[HIDAMARI_HEIGHT - 1] & 2046)
-		return true;
-	return false;
-}
-
 /* Get a new hidamari into play, and update the next hidamari */
 static void
 get_next_hidamari(HidamariPlayField *field)
@@ -489,6 +486,16 @@ is_collision(Hidamari const *t, u12 const grid[HIDAMARI_HEIGHT])
 			return true;
 	}
 	return false;
+}
+
+/* The game is over when a piece locks in the top line, or when there is no room
+ * for the current piece to enter play */
+static bool
+is_game_over(HidamariPlayField *field)
+{
+	if (field->grid[HIDAMARI_HEIGHT - 1] & 2046)
+		return true;
+	return is_collision(&field->current, field->grid);
 }
 
 /* Lock the current piece in place by copying it to the static piece grid */
@@ -665,7 +672,7 @@ main_menu(HidamariGame *game, Button act)
 		case BUTTON_B:
 			switch (*cursor) {
 			case 0:
-				field_init(&game->field);
+				hidamari_start(game);
 				return HIDAMARI_GS_GAME_PLAYING;
 			case 1:
 				return HIDAMARI_GS_OPTION_MENU;
@@ -714,14 +721,33 @@ option_menu(HidamariGame *game, Button act)
 void
 hidamari_init(HidamariGame *game)
 {
-	static Button const dbv = BUTTON_NONE;
-
 	memset(game, 0, sizeof(*game));
 	game->state = HIDAMARI_GS_MAIN_MENU;
 	game->ai.region = region_create(ai_size_requirement());
-	game->ai.planstr = &dbv;
+	if (!game->ai.region) {
+		fprintf(stderr, "error: Failed to allocate memory for the AI\n");
+		exit(1);
+	}
+	game->ai.planstr = &empty_plan;
 	game->ai.active = false;
 	game->ai.skill = HIDAMARI_AI_GODLIKE;
+}
+
+void
+hidamari_destroy(HidamariGame *game)
+{
+	region_destroy(game->ai.region);
+	game->ai.region = NULL;
+	game->ai.planstr = &empty_plan;
+}
+
+void
+hidamari_start(HidamariGame *game)
+{
+	field_init(&game->field);
+	/* Any plan left over from a previous game is no longer valid */
+	game->ai.planstr = &empty_plan;
+	game->state = HIDAMARI_GS_GAME_PLAYING;
 }
 
 void
@@ -765,8 +791,6 @@ hidamari_update(HidamariGame *game, Button act)
 				game->ai.planstr = ai_plan(game->ai.region, weight, &game->field);
 			}
 			game->state = field_update(&game->field, game->ai.planstr[0]);
-			if (HIDAMARI_GS_GAME_OVER == game->state)
-				region_destroy(game->ai.region);
 			++game->ai.planstr;
 		} else {
 			game->state = field_update(&game->field, act);
@@ -786,9 +810,6 @@ hidamari_pso_update(HidamariGame *game, double weight[3])
 		region_clear(game->ai.region);
 		game->ai.planstr = ai_plan(game->ai.region, weight, &game->field);
 	}
-	if (0 != field_update(&game->field, game->ai.planstr[0])) {
-		game->state = HIDAMARI_GS_GAME_OVER;
-		region_destroy(game->ai.region);
-	}
+	game->state = field_update(&game->field, game->ai.planstr[0]);
 	++game->ai.planstr;
 }

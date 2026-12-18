@@ -6,6 +6,8 @@
 #include <semaphore.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <string.h>
+#include <unistd.h>
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -14,91 +16,115 @@
 
 char *argv0;
 
+#define DEBUG
+
 #define RENDER_D 540.0
 
-size_t const n_thread = 4;
+size_t const n_thread = 1; /* Drawing relies on there being only one */
+unsigned const speed = 10; /* Swarm iterations per second */
 int const bl = -2160;
 int const bu = 2160;
+// Computed in main()
+int diff = 0;
 
 typedef struct {
-	float diff;
 	float x;
 	float y;
 } FitnessTarget;
 
+/* A particle, drawn gliding between its last two positions */
 typedef struct {
-	size_t cnt;
-	char pos[(int)RENDER_D][(int)RENDER_D];
-	uint8_t color[(int)RENDER_D][(int)RENDER_D][3];
-} Buffer;
+	float const *id; /* Where the swarm stores the particle's position */
+	float from[2];
+	float to[2];
+	uint32_t time;   /* When it began to move */
+} Dot;
 
-Buffer buf;
+Dot *dots;
+size_t n_dot;
+pthread_mutex_t dot_lock = PTHREAD_MUTEX_INITIALIZER;
 FitnessTarget dst;
 size_t n_particle;
 
+/* Move the target to a click. SDL has already scaled the click to RENDER_D, and
+ * accounted for the bars at the sides of a window that isn't square */
 void
-update_target(SDL_Window *screen)
+update_target(int x, int y)
 {
-	int x, y, w, h;
+	dst.x = x * (diff / RENDER_D) - diff / 2.0;
+	dst.y = y * (diff / RENDER_D) - diff / 2.0;
 
-	SDL_GetMouseState(&x, &y);
-	SDL_GetWindowSize(screen, &w, &h);
-	dst.diff = abs(bu - bl);
-	dst.x = (float)x / ((float)w / RENDER_D);
-	dst.y = (float)y / ((float)h / RENDER_D);
-	dst.x = dst.x * (dst.diff / RENDER_D) - dst.diff / 2.0;
-	dst.y = dst.y * (dst.diff / RENDER_D) - dst.diff / 2.0;
+#ifdef DEBUG
+	printf("Mouse (x, y)=(%d, %d)\n", x, y);
+	printf("Computed Target (x, y)=(%f, %f)\n", dst.x, dst.y);
+#endif
+
+	/* Explode the swarm so it searches for the new target */
+	apso_scatter(0.02);
 }
 
+/* Where a dot is along one axis, it takes one swarm iteration to arrive */
+float
+dot_pos(Dot const *d, int axis, uint32_t now)
+{
+	float t = (now - d->time) * speed / 1000.0;
+
+	return t < 1 ? d->from[axis] + t * (d->to[axis] - d->from[axis]) : d->to[axis];
+}
+
+/* Begin moving a particle's dot. Once all have moved, wait for them to arrive */
+void
+move_dot(float const *position)
+{
+	static size_t moved;
+	size_t i;
+	uint32_t now = SDL_GetTicks();
+	Dot *d;
+
+	pthread_mutex_lock(&dot_lock);
+	for (i = 0; i < n_dot && dots[i].id != position; ++i)
+		;
+	d = &dots[i];
+	if (i == n_dot) {
+		n_dot += 1;
+		d->id = position;
+		memcpy(d->to, position, sizeof(d->to));
+	} else if (0 == memcmp(d->to, position, sizeof(d->to))) {
+		/* Still the same step, the particle was only compared again */
+		pthread_mutex_unlock(&dot_lock);
+		return;
+	}
+	for (i = 0; i < 2; ++i) {
+		d->from[i] = dot_pos(d, i, now);
+		d->to[i] = position[i];
+	}
+	d->time = now;
+	pthread_mutex_unlock(&dot_lock);
+	if (++moved % n_particle == 0)
+		usleep(1000000 / speed);
+}
 
 void
 render(SDL_Renderer *renderer)
 {
-	size_t i, j;
-	SDL_Rect dest_r = {.h = 2, .w = 2, .x = 0, .y = 0};
+	size_t i;
+	uint32_t now = SDL_GetTicks();
+	SDL_FRect dest_r = {.h = 2, .w = 2, .x = 0, .y = 0};
 
 	SDL_RenderClear(renderer);
-	if (buf.cnt > n_particle) {
-		for (i = 0; i < RENDER_D; ++i) {
-			for (j = 0; j < RENDER_D; ++j) {
-				if (51 < buf.color[i][j][0]) {
-					buf.color[i][j][0] -= 51;
-				} else {
-					buf.color[i][j][0] = 0;
-				}
-				if (20 < buf.color[i][j][1]) {
-					buf.color[i][j][1] -= 20;
-				} else {
-					buf.color[i][j][2] = 0;
-					buf.pos[i][j] = ' ';
-				}
-				if (10 < buf.color[i][j][2]) {
-					buf.color[i][j][2] -= 10;
-				} else {
-					buf.color[i][j][2] = 0;
-					buf.pos[i][j] = ' ';
-				}
-			}
-		}
-		buf.cnt = 0;
+
+	/* Render the particles */
+	SDL_SetRenderDrawColor(renderer, 255, 200, 100, 255);
+	pthread_mutex_lock(&dot_lock);
+	for (i = 0; i < n_dot; ++i) {
+		dest_r.x = (diff / 2.0 + dot_pos(&dots[i], 0, now)) / (diff / RENDER_D) - 1;
+		dest_r.y = (diff / 2.0 + dot_pos(&dots[i], 1, now)) / (diff / RENDER_D) - 1;
+		SDL_RenderFillRectF(renderer, &dest_r);
 	}
-	/* Render the static grid */
-	for (i = 0; i < RENDER_D; ++i) {
-		for (j = 0; j < RENDER_D; ++j) {
-			if ('*' != buf.pos[i][j])
-				continue;
-			dest_r.x = i - 1;
-			dest_r.y = j - 1;
-			SDL_SetRenderDrawColor(renderer,
-					buf.color[i][j][0],
-					buf.color[i][j][1],
-					buf.color[i][j][2], 255);
-			SDL_RenderFillRect(renderer, &dest_r);
-		}
-	}
+	pthread_mutex_unlock(&dot_lock);
 	/* Background color */
 	SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-	SDL_RenderPresent(renderer); 
+	SDL_RenderPresent(renderer);
 }
 
 void *
@@ -124,12 +150,13 @@ render_work(void *arg)
 	                           SDL_WINDOW_OPENGL);
 	if (!screen)
 		exit(EXIT_FAILURE);
-	SDL_Renderer *renderer = SDL_CreateRenderer(screen, -1, 0);
+	SDL_Renderer *renderer = SDL_CreateRenderer(screen, -1,
+			SDL_RENDERER_PRESENTVSYNC);
 	if (!renderer)
 		exit(EXIT_FAILURE);
 	/* Set window properties */
 	SDL_RenderSetLogicalSize(renderer, RENDER_D, RENDER_D);
-	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, 0);
+	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
 
 	acc = 0;
 	last = SDL_GetTicks();
@@ -140,14 +167,14 @@ render_work(void *arg)
 		acc += frame_time;
 
 		while (acc >= dt) {
-			while (SDL_PollEvent(&event)) {      
+			while (SDL_PollEvent(&event)) {
 				switch (event.type) {
 				case SDL_QUIT:
 					exit(EXIT_SUCCESS);
 				case SDL_MOUSEBUTTONDOWN:
 					switch (event.button.button) {
 					case SDL_BUTTON_LEFT:
-						update_target(screen);
+						update_target(event.button.x, event.button.y);
 						break;
 					case SDL_BUTTON_RIGHT:
 						break;
@@ -159,30 +186,27 @@ render_work(void *arg)
 		}
 		render(renderer);
 	}
-}	
+}
 
 float
 apso_vis_fitness(void *arg, float const *position)
 {
 	(void)arg;
 
+	static size_t calls;
 	int ret;
-	int x, y;
+
+	/* apso() always compares a particle's position to one of the best
+	 * positions, so every other call is for a particle itself */
+	if (calls++ % 2 == 0)
+		move_dot(position);
 
 	ret = -sqrt(pow(dst.x - position[0], 2.0)
 	          + pow(dst.y - position[1], 2.0));
-	/* if (ret > -0.02 * dst.diff) */
-	/* 	ret = -0.02 * dst.diff; */
-	x = (dst.diff / 2.0 + position[0]) / (dst.diff / RENDER_D);
-	y = (dst.diff / 2.0 + position[1]) / (dst.diff / RENDER_D);
-	if (x < RENDER_D && x >= 0.0
-	&&  y < RENDER_D && y >= 0.0) {
-		buf.pos[x][y] = '*';
-		buf.color[x][y][0] = 255;
-		buf.color[x][y][1] = 200;
-		buf.color[x][y][2] = 100;
-		buf.cnt += 1;
-	}
+
+	/* if (ret > -0.02 * diff) */
+	/* 	ret = -0.02 * diff; */
+
 	return ret;
 }
 
@@ -203,11 +227,17 @@ main(int argc, char **argv)
 	argv0 = argv[0];
 	if (argc != 2)
 		usage();
-	n_particle = strtol(argv[1], NULL, 10);
 
-	dst.diff = abs(bu - bl);
+	n_particle = strtol(argv[1], NULL, 10);
+	dots = calloc(n_particle, sizeof(*dots));
+	if (!n_particle || !dots)
+		usage();
+	printf("Particles = %zu\n", n_particle);
+
 	dst.x = 0;
 	dst.y = 0;
+	diff = abs(bu - bl);
+
 	pthread_create(&pid, NULL, render_work, NULL);
 	best = apso(n_thread, 0, n_particle, 2, bl, bu, 0.8, 0.4, 0.4,
 			NULL, apso_vis_fitness);

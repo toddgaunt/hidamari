@@ -24,6 +24,7 @@ clean:
 	@echo "Cleaning"
 	@rm -rf $(OBJ)
 	@rm -f hidamari
+	@rm -f hidamari-pso
 
 # Object Build Rules
 %.o: %.c config.mk
@@ -35,5 +36,13 @@ clean:
 hidamari: $(OBJ)
 	@echo "CC $@"
 	@$(CC) -o $@ $^ $(LDFLAGS)
+
+# Trains the AI weights, using the apso library
+apso/libapso.a:
+	@$(MAKE) -C apso libapso.a
+
+hidamari-pso: apso_main.c hidamari.c region.c ai.c apso/libapso.a
+	@echo "CC $@"
+	@$(CC) $(CFLAGS) -Iapso -o $@ $^ -lpthread -lm
 
 .PHONY: all options clean

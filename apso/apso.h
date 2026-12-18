@@ -21,7 +21,7 @@
  *		returns a floating point number in return.
  *
  * return: A dynamically allocated array of n_dimension floating points. This
- *	array must be freed by the caller.
+ *	array must be freed by the caller. NULL is returned on failure.
  */
 float *
 apso(size_t n_thread,
@@ -32,5 +32,15 @@ apso(size_t n_thread,
      float phi, float alpha, float beta,
      void *fitness_arg,
      float (*fitness)(void *arg, float const *argv));
+
+/* Scatter the particles of every running swarm, by giving each a random push
+ * the next time it moves. Useful when the fitness function has changed.
+ *
+ * params:
+ *	- amount: Standard deviation of the push, as a fraction of the distance
+ *		between the swarm's boundries.
+ */
+void
+apso_scatter(float amount);
 
 #endif

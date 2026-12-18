@@ -25,10 +25,10 @@ NAME ## _move_up(NAME *heap, size_t index) \
 		smallest = index; \
 		left = 2 * index; \
 		right = 2 * index + 1; \
-		if (left < heap->len \
+		if (left <= heap->len \
 		&& 0 > CMP(heap->vec[left], heap->vec[smallest])) \
 			smallest = left; \
-		if (right < heap->len \
+		if (right <= heap->len \
 		&& 0 > CMP(heap->vec[right], heap->vec[smallest])) \
 			smallest = right; \
 		if (smallest == index) \

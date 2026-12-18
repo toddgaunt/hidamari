@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <time.h>
 
 #include <SDL2/SDL.h>
@@ -20,7 +21,7 @@ render(SDL_Renderer *renderer, SDL_Texture *texture, HidamariBuffer *buf)
 	int i, j;
 	SDL_Rect src_r = {.h = TILE_S, .w = TILE_S, .x = 0, .y = 0};
 	SDL_Rect dest_r = {.h = TILE_S, .w = TILE_S, .x = 0, .y = 0};
-	char tile;
+	HidamariTile tile;
 	u8 *color;
 
 	SDL_RenderClear(renderer);
@@ -80,11 +81,20 @@ main()
 	/* Set window properties */
 	SDL_RenderSetLogicalSize(renderer, TILE_S * HIDAMARI_BUFFER_WIDTH,
 			TILE_S * HIDAMARI_BUFFER_HEIGHT);
-	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, 0);
+	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
 	/* Loads the texture map for the game */
 	SDL_Surface *tileset_sf = IMG_Load("res/tileset/default.png");
+	if (NULL == tileset_sf) {
+		fprintf(stderr, "error: Failed to load tileset: %s\n", IMG_GetError());
+		return EXIT_FAILURE;
+	}
 	SDL_Texture *tileset_hw = SDL_CreateTextureFromSurface(renderer,
 			tileset_sf);
+	SDL_FreeSurface(tileset_sf);
+	if (NULL == tileset_hw) {
+		fprintf(stderr, "error: Failed to create texture: %s\n", SDL_GetError());
+		return EXIT_FAILURE;
+	}
 
 	srand(time(NULL));
 	hidamari_init(&game);
@@ -154,6 +164,11 @@ main()
 		render(renderer, tileset_hw, &game.buf);
 	}
 endgame:
-	SDL_DestroyWindow(screen);
+	hidamari_destroy(&game);
+	SDL_DestroyTexture(tileset_hw);
 	SDL_DestroyRenderer(renderer);
+	SDL_DestroyWindow(screen);
+	IMG_Quit();
+	SDL_Quit();
+	return EXIT_SUCCESS;
 }

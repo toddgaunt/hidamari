@@ -17,7 +17,7 @@
 #define HIDAMARI_WIDTH_VISIBLE (HIDAMARI_WIDTH)
 
 #define HIDAMARI_BUFFER_HEIGHT (HIDAMARI_HEIGHT_VISIBLE + 3 + 3)
-#define HIDAMARI_BUFFER_WIDTH HIDAMARI_WIDTH * 2
+#define HIDAMARI_BUFFER_WIDTH (HIDAMARI_WIDTH * 2)
 
 /* Cursor index */
 #define HIDAMARI_MAIN_CURSOR 0
@@ -188,10 +188,18 @@ struct HidamariGame {
 	HidamariAIState ai;
 };
 
-/* Initialize the playfield, and allocate the global region used by all
- * games. Also start the AI-thread. */
+/* Initialize the game to the main menu, and allocate the region used by the AI.
+ * The game must be cleaned up with hidamari_destroy(). */
 void
 hidamari_init(HidamariGame *game);
+
+/* Free all memory held by the game. */
+void
+hidamari_destroy(HidamariGame *game);
+
+/* Begin playing a new game, skipping the menu. */
+void
+hidamari_start(HidamariGame *game);
 
 /* Update the playfield by one timestep:
  *	Perform the player action;
@@ -206,7 +214,8 @@ hidamari_update(HidamariGame *game, Button act);
 
 /* An alternative update function with no visuals for particle-swarm
  * optimization, or simulation without the overhead of visualization.
- * The weights of the AI heuristics can be provided. */
+ * The weights of the AI heuristics can be provided. The game must first be
+ * started with hidamari_start(). */
 void
 hidamari_pso_update(HidamariGame *game, double weight[3]);
 
